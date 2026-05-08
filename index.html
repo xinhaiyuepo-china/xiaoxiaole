@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEON RING · 星环消消乐</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'JetBrains Mono', 'Courier New', monospace;
+            background: #0a0a1a;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* ===== 星空背景 ===== */
+        #starfield {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* ===== 扫描线 ===== */
+        body::after {
+            content: '';
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0,0,0,0.15) 0px,
+                rgba(0,0,0,0.15) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        .game-wrapper {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* ===== 标题 ===== */
+        .title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 28px;
+            font-weight: 900;
+            letter-spacing: 6px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+            background: linear-gradient(90deg, #00fff9, #ff00aa, #00fff9);
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: shimmer 3s linear infinite;
+            text-shadow: none;
+            filter: drop-shadow(0 0 20px rgba(0,255,249,0.3));
+        }
+        .title-sub {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 11px;
+            letter-spacing: 8px;
+            color: rgba(0,255,249,0.4);
+            margin-bottom: 16px;
+            text-transform: uppercase;
+        }
+
+        @keyframes shimmer {
+            0% { background-position: 0% center; }
+            100% { background-position: 200% center; }
+        }
+
+        /* ===== 分数 ===== */
+        .score-board {
+            color: #00fff9;
+            font-size: 18px;
+            margin-bottom: 20px;
+            letter-spacing: 2px;
+            border: 1px solid rgba(0,255,249,0.2);
+            padding: 8px 24px;
+            border-radius: 4px;
+            background: rgba(0,255,249,0.03);
+            box-shadow: 0 0 15px rgba(0,255,249,0.05);
+        }
+        .score-board span {
+            color: #fff;
+            font-weight: 700;
+            font-size: 22px;
+        }
+
+        /* ===== 主网格 ===== */
+        .main-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 96px);
+            grid-template-rows: repeat(3, 96px);
+            gap: 6px;
+            padding: 14px;
+            background: rgba(0,255,249,0.04);
+            border: 1px solid rgba(0,255,249,0.15);
+            border-radius: 8px;
+            box-shadow: 0 0 30px rgba(0,255,249,0.06), inset 0 0 30px rgba(0,255,249,0.02);
+            position: relative;
+        }
+        .main-grid::before {
+            content: '';
+            position: absolute;
+            top: -1px; left: -1px; right: -1px; bottom: -1px;
+            border-radius: 9px;
+            background: linear-gradient(45deg, transparent 40%, rgba(0,255,249,0.1) 50%, transparent 60%);
+            background-size: 200% 200%;
+            animation: grid-sweep 6s ease-in-out infinite;
+            pointer-events: none;
+            z-index: 0;
+        }
+        @keyframes grid-sweep {
+            0%, 100% { background-position: 0% 0%; }
+            50% { background-position: 100% 100%; }
+        }
+
+        .cell {
+            width: 96px;
+            height: 96px;
+            background: rgba(10, 10, 40, 0.8);
+            border: 1px solid rgba(0, 255, 249, 0.08);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            z-index: 1;
+            transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+        }
+        .cell::after {
+            content: '';
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 70%; height: 70%;
+            transform: translate(-50%, -50%);
+            border: 1px dashed rgba(0,255,249,0.04);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        .cell.drag-over {
+            background: rgba(0, 255, 249, 0.10);
+            border-color: #00fff9;
+            box-shadow: inset 0 0 20px rgba(0, 255, 249, 0.15), 0 0 15px rgba(0, 255, 249, 0.1);
+        }
+        .cell.invalid-drop {
+            background: rgba(255, 0, 85, 0.10);
+            border-color: #ff0055;
+            box-shadow: inset 0 0 20px rgba(255, 0, 85, 0.15);
+            animation: shake 0.3s;
+        }
+        .cell.eliminate {
+            animation: eliminate-pulse 0.6s ease-in-out;
+            z-index: 10;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-4px); }
+            75% { transform: translateX(4px); }
+        }
+        @keyframes eliminate-pulse {
+            0% { transform: scale(1); border-color: rgba(0,255,249,0.08); }
+            30% { transform: scale(1.12); border-color: #fff; box-shadow: 0 0 40px rgba(255,255,255,0.3); }
+            100% { transform: scale(1); border-color: rgba(0,255,249,0.08); }
+        }
+
+        /* ===== 圈（Retro Sci-Fi 风格） ===== */
+        .ring {
+            position: absolute;
+            border-radius: 50%;
+            pointer-events: none;
+            transition: transform 0.1s;
+            will-change: transform;
+        }
+
+        /* 霓虹风格环 */
+        .ring.cyan {
+            border: 3px solid #00fff9;
+            box-shadow:
+                0 0 6px rgba(0,255,249,0.6),
+                0 0 15px rgba(0,255,249,0.25),
+                inset 0 0 6px rgba(0,255,249,0.15);
+        }
+        .ring.magenta {
+            border: 3px solid #ff00aa;
+            box-shadow:
+                0 0 6px rgba(255,0,170,0.6),
+                0 0 15px rgba(255,0,170,0.25),
+                inset 0 0 6px rgba(255,0,170,0.15);
+        }
+        .ring.amber {
+            border: 3px solid #ffd700;
+            box-shadow:
+                0 0 6px rgba(255,215,0,0.6),
+                0 0 15px rgba(255,215,0,0.25),
+                inset 0 0 6px rgba(255,215,0,0.15);
+        }
+
+        .ring.large  { width: 68px; height: 68px; }
+        .ring.medium { width: 48px; height: 48px; }
+        .ring.small  { width: 28px; height: 28px; }
+
+        /* 环内侧装饰弧线 */
+        .ring::before {
+            content: '';
+            position: absolute;
+            top: -1px; left: -1px; right: -1px; bottom: -1px;
+            border-radius: 50%;
+            background: conic-gradient(
+                transparent 0deg,
+                transparent 120deg,
+                currentColor 120deg,
+                currentColor 180deg,
+                transparent 180deg,
+                transparent 300deg,
+                currentColor 300deg,
+                transparent 360deg
+            );
+            opacity: 0.2;
+            mask: radial-gradient(circle, transparent 65%, black 66%);
+            -webkit-mask: radial-gradient(circle, transparent 65%, black 66%);
+        }
+        .ring.cyan::before   { color: #00fff9; }
+        .ring.magenta::before { color: #ff00aa; }
+        .ring.amber::before  { color: #ffd700; }
+
+        /* 环添加发光动画 */
+        .ring.glow-pulse {
+            animation: ring-glow 2s ease-in-out infinite;
+        }
+        @keyframes ring-glow {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(1.4); }
+        }
+
+        /* ===== 拖拽中的圈 ===== */
+        .dragging-ring {
+            position: fixed;
+            pointer-events: none;
+            z-index: 10000;
+            opacity: 0.85;
+            transform: scale(1.15);
+            filter: brightness(1.5);
+        }
+
+        /* ===== 生成区 ===== */
+        .spawn-area {
+            display: flex;
+            gap: 16px;
+            padding: 14px 20px;
+            margin-top: 20px;
+            background: rgba(0,255,249,0.03);
+            border: 1px solid rgba(0,255,249,0.10);
+            border-radius: 6px;
+            box-shadow: 0 0 15px rgba(0,255,249,0.03);
+        }
+        .spawn-slot {
+            width: 80px;
+            height: 80px;
+            background: rgba(10, 10, 40, 0.6);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            border: 1px dashed rgba(0,255,249,0.12);
+            transition: border-color 0.3s, box-shadow 0.3s;
+        }
+        .spawn-slot.active {
+            border-color: rgba(0,255,249,0.35);
+            box-shadow: 0 0 12px rgba(0,255,249,0.06);
+        }
+        .spawn-ring {
+            cursor: grab;
+            pointer-events: auto;
+            position: absolute;
+        }
+        .spawn-ring:active {
+            cursor: grabbing;
+        }
+
+        /* ===== 提示文字 ===== */
+        .hint {
+            color: rgba(0,255,249,0.25);
+            font-size: 11px;
+            margin-top: 18px;
+            text-align: center;
+            line-height: 1.8;
+            letter-spacing: 1px;
+        }
+
+        /* ===== 游戏结束弹窗 ===== */
+        .game-over-overlay {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 5000;
+            backdrop-filter: blur(4px);
+        }
+        .game-over-overlay.show {
+            display: flex;
+        }
+        .game-over-panel {
+            background: rgba(10,10,40,0.95);
+            padding: 48px 64px;
+            border: 1px solid rgba(0,255,249,0.2);
+            border-radius: 8px;
+            text-align: center;
+            box-shadow: 0 0 60px rgba(0,255,249,0.08);
+        }
+        .game-over-panel h2 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 32px;
+            letter-spacing: 8px;
+            margin-bottom: 16px;
+            color: #ff00aa;
+            text-shadow: 0 0 20px rgba(255,0,170,0.3);
+        }
+        .game-over-panel .final-score {
+            color: #00fff9;
+            font-size: 18px;
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+        .game-over-panel .final-score span {
+            color: #fff;
+            font-size: 28px;
+            font-weight: 700;
+        }
+        .game-over-panel .rank {
+            color: rgba(0,255,249,0.4);
+            font-size: 13px;
+            letter-spacing: 1px;
+            margin-bottom: 28px;
+        }
+        .restart-btn {
+            font-family: 'Orbitron', sans-serif;
+            background: transparent;
+            color: #00fff9;
+            border: 1px solid #00fff9;
+            padding: 12px 40px;
+            font-size: 14px;
+            letter-spacing: 3px;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+        }
+        .restart-btn:hover {
+            background: rgba(0,255,249,0.1);
+            box-shadow: 0 0 25px rgba(0,255,249,0.15);
+        }
+        .restart-btn:active {
+            transform: scale(0.96);
+        }
+
+        /* ===== 得分飘字 ===== */
+        .score-popup {
+            position: fixed;
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 700;
+            font-size: 26px;
+            pointer-events: none;
+            z-index: 3000;
+            animation: score-float 1s ease-out forwards;
+            letter-spacing: 2px;
+        }
+        @keyframes score-float {
+            0% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1.5); }
+            100% { opacity: 0; transform: translateY(-70px) scale(1.2); filter: brightness(0.5); }
+        }
+
+        /* ===== 粒子爆炸效果 ===== */
+        .particle {
+            position: fixed;
+            pointer-events: none;
+            z-index: 2500;
+            border-radius: 50%;
+            animation: particle-fly 0.8s ease-out forwards;
+        }
+        @keyframes particle-fly {
+            0% { opacity: 1; transform: translate(0,0) scale(1); }
+            100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0); }
+        }
+
+        /* ===== 响应式 ===== */
+        @media (max-width: 480px) {
+            .main-grid {
+                grid-template-columns: repeat(3, 74px);
+                grid-template-rows: repeat(3, 74px);
+                padding: 10px;
+                gap: 4px;
+            }
+            .cell { width: 74px; height: 74px; }
+            .ring.large  { width: 52px; height: 52px; }
+            .ring.medium { width: 36px; height: 36px; }
+            .ring.small  { width: 22px; height: 22px; }
+            .spawn-slot { width: 64px; height: 64px; }
+            .title { font-size: 20px; letter-spacing: 3px; }
+            .game-over-panel { padding: 32px 28px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 星空 Canvas -->
+    <canvas id="starfield"></canvas>
+
+    <div class="game-wrapper">
+        <div class="title">NEON RING</div>
+        <div class="title-sub">星环消消乐</div>
+
+        <div class="score-board">
+            <span id="scoreDisplay">SCORE</span> &nbsp; <span id="score">0</span>
+        </div>
+
+        <div class="main-grid" id="mainGrid"></div>
+
+        <div class="spawn-area" id="spawnArea"></div>
+
+        <div class="hint">
+            [ 拖拽环体至矩阵 ]<br>
+            横·竖·斜 三环同尺寸同色 → 湮灭 &nbsp;|&nbsp; 单格三环同色齐聚 → 湮灭
+        </div>
+    </div>
+
+    <!-- 游戏结束 -->
+    <div class="game-over-overlay" id="gameOverOverlay">
+        <div class="game-over-panel">
+            <h2>// SYS_TERM</h2>
+            <div class="final-score">SCORE: <span id="finalScore">0</span></div>
+            <div class="rank" id="rankText">SIGNAL LOST</div>
+            <button class="restart-btn" onclick="restartGame()">[ REBOOT ]</button>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        //  CONSTANTS
+        // ============================================================
+        const SIZE_ORDER = ['small', 'medium', 'large'];
+        const SIZES = {
+            small:  { px: 28, name: 'small' },
+            medium: { px: 48, name: 'medium' },
+            large:  { px: 68, name: 'large' }
+        };
+        const COLORS    = ['cyan', 'magenta', 'amber'];
+        const COLOR_MAP = { cyan: '#00fff9', magenta: '#ff00aa', amber: '#ffd700' };
+        const LINE_SCORE = 10;
+        const STACK_SCORE = 15;
+        const GRID_SIZE  = 9;
+
+        // ============================================================
+        //  STATE
+        // ============================================================
+        let grid        = Array.from({ length: GRID_SIZE }, () => []);
+        let spawnSlots  = [null, null, null];
+        let score       = 0;
+        let isGameOver  = false;
+        let isProcessing = false;
+
+        // Drag state
+        let draggedRing    = null;
+        let draggedSlotIdx = -1;
+        let dragElement    = null;
+
+        // ============================================================
+        //  STARS (Canvas)
+        // ============================================================
+        (function initStars() {
+            const canvas = document.getElementById('starfield');
+            const ctx    = canvas.getContext('2d');
+            let stars    = [];
+            let w, h;
+
+            function resize() {
+                w = canvas.width  = window.innerWidth;
+                h = canvas.height = window.innerHeight;
+            }
+            window.addEventListener('resize', resize);
+            resize();
+
+            for (let i = 0; i < 180; i++) {
+                stars.push({
+                    x: Math.random() * w,
+                    y: Math.random() * h,
+                    r: Math.random() * 1.4 + 0.3,
+                    a: Math.random(),
+                    v: Math.random() * 0.008 + 0.003
+                });
+            }
+
+            function draw() {
+                ctx.clearRect(0, 0, w, h);
+                for (const s of stars) {
+                    s.a += s.v;
+                    if (s.a > 1) { s.a = 0; }
+                    const brightness = Math.sin(s.a * Math.PI) * 0.7 + 0.3;
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(0, 255, 249, ${brightness * 0.6})`;
+                    ctx.fill();
+                }
+                requestAnimationFrame(draw);
+            }
+            draw();
+        })();
+
+        // ============================================================
+        //  INIT
+        // ============================================================
+        function init() {
+            createGrid();
+            createSpawnArea();
+            fillAllSlots();
+            updateDisplay();
+        }
+
+        function createGrid() {
+            const el = document.getElementById('mainGrid');
+            el.innerHTML = '';
+            for (let i = 0; i < GRID_SIZE; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.dataset.index = i;
+                cell.addEventListener('dragover', handleDragOver);
+                cell.addEventListener('dragleave', handleDragLeave);
+                cell.addEventListener('drop', handleDrop);
+                el.appendChild(cell);
+            }
+        }
+
+        function createSpawnArea() {
+            const area = document.getElementById('spawnArea');
+            area.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const slot = document.createElement('div');
+                slot.className = 'spawn-slot';
+                slot.dataset.index = i;
+                area.appendChild(slot);
+            }
+        }
+
+        // ============================================================
+        //  RING FACTORY
+        // ============================================================
+        function randomRing() {
+            const keys  = Object.keys(SIZES);
+            const size  = keys[Math.floor(Math.random() * keys.length)];
+            const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+            return { size, color };
+        }
+
+        function fillAllSlots() {
+            for (let i = 0; i < 3; i++) {
+                if (!spawnSlots[i]) spawnSlots[i] = randomRing();
+            }
+        }
+
+        function createRingDOM(ring, isSpawn) {
+            const div = document.createElement('div');
+            div.className = `ring ${ring.size} ${ring.color}`;
+            (isSpawn) && div.classList.add('spawn-ring');
+            // 随机给一些环添加脉冲光效
+            if (!isSpawn && Math.random() < 0.3) {
+                div.classList.add('glow-pulse');
+                div.style.animationDelay = (Math.random() * 2) + 's';
+            }
+            return div;
+        }
+
+        // ============================================================
+        //  UPDATE DISPLAY
+        // ============================================================
+        function updateDisplay() {
+            // Grid
+            const cells = document.querySelectorAll('.cell');
+            cells.forEach((cell, i) => {
+                cell.innerHTML = '';
+                const rings = grid[i];
+                const sorted = [...rings].sort(
+                    (a, b) => SIZE_ORDER.indexOf(b.size) - SIZE_ORDER.indexOf(a.size)
+                );
+                sorted.forEach(r => cell.appendChild(createRingDOM(r, false)));
+            });
+
+            // Spawn
+            const slots = document.querySelectorAll('.spawn-slot');
+            slots.forEach((slot, i) => {
+                slot.innerHTML = '';
+                slot.classList.toggle('active', !!spawnSlots[i]);
+                if (spawnSlots[i]) {
+                    const el = createRingDOM(spawnSlots[i], true);
+                    slot.appendChild(el);
+                    el.addEventListener('mousedown',   e => startDrag(e, i));
+                    el.addEventListener('touchstart',  e => startDrag(e, i), { passive: false });
+                }
+            });
+
+            document.getElementById('score').textContent = score;
+        }
+
+        // ============================================================
+        //  DRAG
+        // ============================================================
+        function startDrag(e, slotIndex) {
+            if (isGameOver || isProcessing || !spawnSlots[slotIndex]) return;
+            e.preventDefault();
+
+            draggedRing    = spawnSlots[slotIndex];
+            draggedSlotIdx = slotIndex;
+
+            const cx = e.touches ? e.touches[0].clientX : e.clientX;
+            const cy = e.touches ? e.touches[0].clientY : e.clientY;
+
+            dragElement = createRingDOM(draggedRing, false);
+            dragElement.classList.add('dragging-ring');
+            const half = SIZES[draggedRing.size].px / 2;
+            dragElement.style.left = (cx - half) + 'px';
+            dragElement.style.top  = (cy - half) + 'px';
+            document.body.appendChild(dragElement);
+
+            document.addEventListener('mousemove',  onDragMove);
+            document.addEventListener('mouseup',    onDragEnd);
+            document.addEventListener('touchmove',  onDragMove,  { passive: false });
+            document.addEventListener('touchend',   onDragEnd);
+        }
+
+        function onDragMove(e) {
+            if (!dragElement) return;
+            e.preventDefault();
+            const cx = e.touches ? e.touches[0].clientX : e.clientX;
+            const cy = e.touches ? e.touches[0].clientY : e.clientY;
+            const half = SIZES[draggedRing.size].px / 2;
+            dragElement.style.left = (cx - half) + 'px';
+            dragElement.style.top  = (cy - half) + 'px';
+
+            document.querySelectorAll('.cell').forEach(cell => {
+                cell.classList.remove('drag-over', 'invalid-drop');
+                const rect = cell.getBoundingClientRect();
+                if (cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom) {
+                    const idx = parseInt(cell.dataset.index);
+                    cell.classList.toggle('drag-over',    canPlace(idx, draggedRing));
+                    cell.classList.toggle('invalid-drop', !canPlace(idx, draggedRing));
+                }
+            });
+        }
+
+        function onDragEnd(e) {
+            document.removeEventListener('mousemove', onDragMove);
+            document.removeEventListener('mouseup',   onDragEnd);
+            document.removeEventListener('touchmove', onDragMove);
+            document.removeEventListener('touchend',  onDragEnd);
+
+            const cx = e.changedTouches
+                ? e.changedTouches[0].clientX
+                : (e.touches ? e.touches[0].clientX : e.clientX);
+            const cy = e.changedTouches
+                ? e.changedTouches[0].clientY
+                : (e.touches ? e.touches[0].clientY : e.clientY);
+
+            document.querySelectorAll('.cell').forEach(c => c.classList.remove('drag-over', 'invalid-drop'));
+
+            let targetCell = null;
+            for (const cell of document.querySelectorAll('.cell')) {
+                const rect = cell.getBoundingClientRect();
+                if (cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom) {
+                    targetCell = cell;
+                    break;
+                }
+            }
+
+            const slotIdx = draggedSlotIdx;
+            let placed = false;
+
+            if (targetCell) {
+                const idx = parseInt(targetCell.dataset.index);
+                if (canPlace(idx, draggedRing)) {
+                    placeRing(idx, draggedRing);
+                    spawnSlots[slotIdx] = null;
+                    placed = true;
+                }
+            }
+
+            if (dragElement) { dragElement.remove(); dragElement = null; }
+            draggedRing = null;
+            draggedSlotIdx = -1;
+
+            if (placed) spawnSlots[slotIdx] = randomRing();
+            updateDisplay();
+        }
+
+        // ============================================================
+        //  PLACEMENT
+        // ============================================================
+        function canPlace(idx, ring) {
+            return !grid[idx].some(r => r.size === ring.size);
+        }
+
+        function placeRing(idx, ring) {
+            grid[idx].push(ring);
+            isProcessing = true;
+            setTimeout(() => checkElimination(idx), 80);
+        }
+
+        // ============================================================
+        //  ELIMINATION
+        // ============================================================
+        function checkElimination(lastIdx) {
+            const LINES = [
+                [0,1,2], [3,4,5], [6,7,8],
+                [0,3,6], [1,4,7], [2,5,8],
+                [0,4,8], [2,4,6]
+            ];
+
+            let eliminations = [];
+            let totalElimScore = 0;
+
+            // Phase 1: line elimination
+            for (const size of SIZE_ORDER) {
+                for (const line of LINES) {
+                    const colors = line.map(i => {
+                        const r = grid[i].find(r => r.size === size);
+                        return r ? r.color : null;
+                    });
+                    if (colors[0] && colors[0] === colors[1] && colors[1] === colors[2]) {
+                        eliminations.push({ type: 'line', line, size, color: colors[0] });
+                        totalElimScore += LINE_SCORE;
+                    }
+                }
+            }
+
+            // Phase 2: stack elimination (only if no line elim occurred, for fairness — or we can combine)
+            // We'll check stacks regardless
+            for (let i = 0; i < GRID_SIZE; i++) {
+                if (grid[i].length >= 3) {
+                    const colors = grid[i].map(r => r.color);
+                    if (colors.every(c => c === colors[0])) {
+                        // Check not already eliminated by line
+                        const already = eliminations.some(e => e.type === 'line' && e.line.includes(i));
+                        if (!already) {
+                            eliminations.push({ type: 'stack', line: [i], color: colors[0] });
+                            totalElimScore += STACK_SCORE;
+                        }
+                    }
+                }
+            }
+
+            if (eliminations.length === 0) {
+                isProcessing = false;
+                checkGameOver();
+                return;
+            }
+
+            // Animate
+            const affected = new Set();
+            eliminations.forEach(e => e.line.forEach(i => affected.add(i)));
+
+            affected.forEach(i => {
+                const cell = document.querySelector(`.cell[data-index="${i}"]`);
+                if (cell) cell.classList.add('eliminate');
+            });
+
+            spawnParticles(affected);
+
+            // Last-placed cell gets score popup
+            const lastCell = document.querySelector(`.cell[data-index="${lastIdx}"]`);
+            if (lastCell) showScorePopup(lastCell, totalElimScore);
+
+            // Collapse
+            setTimeout(() => {
+                eliminations.forEach(e => {
+                    if (e.type === 'line') {
+                        e.line.forEach(i => {
+                            grid[i] = grid[i].filter(r => r.size !== e.size);
+                        });
+                    } else {
+                        e.line.forEach(i => { grid[i] = []; });
+                    }
+                });
+                affected.forEach(i => {
+                    const cell = document.querySelector(`.cell[data-index="${i}"]`);
+                    if (cell) cell.classList.remove('eliminate');
+                });
+
+                score += totalElimScore;
+                updateDisplay();
+                isProcessing = false;
+                checkGameOver();
+            }, 500);
+        }
+
+        // ============================================================
+        //  PARTICLES
+        // ============================================================
+        function spawnParticles(affectedCells) {
+            const colors = ['#00fff9', '#ff00aa', '#ffd700', '#fff'];
+            affectedCells.forEach(idx => {
+                const cell = document.querySelector(`.cell[data-index="${idx}"]`);
+                if (!cell) return;
+                const rect = cell.getBoundingClientRect();
+                const cx = rect.left + rect.width  / 2;
+                const cy = rect.top  + rect.height / 2;
+                for (let i = 0; i < 10; i++) {
+                    const p = document.createElement('div');
+                    p.className = 'particle';
+                    const size   = Math.random() * 4 + 2;
+                    const angle  = Math.random() * Math.PI * 2;
+                    const dist   = Math.random() * 60 + 30;
+                    const color  = colors[Math.floor(Math.random() * colors.length)];
+                    p.style.width  = size + 'px';
+                    p.style.height = size + 'px';
+                    p.style.left   = (cx - size / 2) + 'px';
+                    p.style.top    = (cy - size / 2) + 'px';
+                    p.style.background = color;
+                    p.style.boxShadow = `0 0 6px ${color}`;
+                    p.style.setProperty('--tx', Math.cos(angle) * dist + 'px');
+                    p.style.setProperty('--ty', Math.sin(angle) * dist + 'px');
+                    document.body.appendChild(p);
+                    setTimeout(() => p.remove(), 900);
+                }
+            });
+        }
+
+        // ============================================================
+        //  UI HELPERS
+        // ============================================================
+        function showScorePopup(cell, points) {
+            const rect = cell.getBoundingClientRect();
+            const popup = document.createElement('div');
+            popup.className = 'score-popup';
+            popup.style.background = `linear-gradient(90deg, #00fff9, #ff00aa)`;
+            popup.style.webkitBackgroundClip = 'text';
+            popup.style.webkitTextFillColor = 'transparent';
+            popup.textContent = `+${points}`;
+            popup.style.left = (rect.left + rect.width / 2 - 30) + 'px';
+            popup.style.top  = rect.top + 'px';
+            document.body.appendChild(popup);
+            setTimeout(() => popup.remove(), 1100);
+        }
+
+        // ============================================================
+        //  GAME OVER
+        // ============================================================
+        function checkGameOver() {
+            if (isProcessing) return;
+            const hasPlayable = spawnSlots.some(slot => {
+                if (!slot) return false;
+                return grid.some((cell, idx) => canPlace(idx, slot));
+            });
+            if (!hasPlayable) {
+                isGameOver = true;
+                document.getElementById('finalScore').textContent = score;
+                const rank = score >= 200 ? '✦ RANK S — MASTER OF THE RINGS'
+                          : score >= 120 ? '✦ RANK A — NEON KNIGHT'
+                          : score >= 60  ? '✦ RANK B — STAR CADET'
+                          :                '✦ RANK C — SIGNAL INIT';
+                document.getElementById('rankText').textContent = rank;
+                document.getElementById('gameOverOverlay').classList.add('show');
+            }
+        }
+
+        function restartGame() {
+            grid       = Array.from({ length: GRID_SIZE }, () => []);
+            spawnSlots = [null, null, null];
+            score      = 0;
+            isGameOver = false;
+            isProcessing = false;
+            document.getElementById('gameOverOverlay').classList.remove('show');
+            fillAllSlots();
+            updateDisplay();
+        }
+
+        // ============================================================
+        //  HTML5 DnD COMPAT
+        // ============================================================
+        function handleDragOver(e)  { e.preventDefault(); }
+        function handleDragLeave(e) { e.currentTarget.classList.remove('drag-over', 'invalid-drop'); }
+        function handleDrop(e)      { e.preventDefault(); e.currentTarget.classList.remove('drag-over', 'invalid-drop'); }
+
+        // ============================================================
+        //  BOOT
+        // ============================================================
+        init();
+    </script>
+</body>
+</html>
